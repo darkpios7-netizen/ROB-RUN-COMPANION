@@ -1,0 +1,93 @@
+
+name: ROB RUN Companion Windows Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Download project
+        uses: actions/checkout@v4
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: python -m pip install pyinstaller
+
+      - name: Build application
+        run: >
+          python -m PyInstaller
+          --onefile
+          --windowed
+          --name ROB-RUN-COMPANION
+          rob_run.py
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes
+
+      - name: Create installer configuration
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path Output
+
+          @'
+          #define AppName "ROB RUN COMPANION"
+          #define AppVersion "1.0.0"
+
+          [Setup]
+          AppId={{B82D9431-AC21-4F81-A9C7-912B733F41D2}
+          AppName={#AppName}
+          AppVersion={#AppVersion}
+          AppPublisher=CART3R
+          DefaultDirName={localappdata}\Programs\RobRunCompanion
+          DefaultGroupName=ROB RUN COMPANION
+          OutputDir=Output
+          OutputBaseFilename=ROB-RUN-COMPANION-Setup
+          ArchitecturesInstallIn64BitMode=x64
+          PrivilegesRequired=lowest
+          Compression=lzma2
+          SolidCompression=yes
+          WizardStyle=modern
+
+          [Files]
+          Source: "dist\ROB-RUN-COMPANION.exe"; DestDir: "{app}"; Flags: ignoreversion
+
+          [Icons]
+          Name: "{autodesktop}\ROB RUN COMPANION"; Filename: "{app}\ROB-RUN-COMPANION.exe"
+          Name: "{autoprograms}\ROB RUN COMPANION"; Filename: "{app}\ROB-RUN-COMPANION.exe"
+
+          [Run]
+          Filename: "{app}\ROB-RUN-COMPANION.exe"; Description: "Launch ROB RUN COMPANION"; Flags: postinstall nowait skipifsilent
+          '@ | Set-Content installer.iss
+
+      - name: Compile Windows installer
+        shell: powershell
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
+          if ($LASTEXITCODE -ne 0) {
+            throw "Installer compilation failed"
+          }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ROB-RUN-COMPANION-Windows-Installer
+          path: Output/ROB-RUN-COMPANION-Setup.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Output/ROB-RUN-COMPANION-Setup.exe
